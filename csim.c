@@ -58,8 +58,54 @@ static void usage(const char *prog)
  */
 static void access_cache(uint64_t addr)
 {
-    (void)addr;
-    (void)tick;
+    /* Block number = address with the b offset bits dropped. */
+    uint64_t block = (b >= 64) ? 0 : (addr >> b);
+    uint64_t set_index = 0;
+    uint64_t tag = block;
+    line_t *set;
+    int i, victim = -1;
+
+    if (s > 0) {
+        set_index = block & (((uint64_t)1 << s) - 1);
+        tag = block >> s;
+    }
+    set = cache + (size_t)set_index * (size_t)E;
+    tick++;
+
+    /* Hit: refresh the LRU stamp. */
+    for (i = 0; i < E; i++) {
+        if (set[i].valid && set[i].tag == tag) {
+            set[i].last_used = tick;
+            hits++;
+            if (verbose)
+                printf(" hit");
+            return;
+        }
+    }
+
+    misses++;
+    /* Prefer the first invalid line; otherwise evict the least recently used. */
+    for (i = 0; i < E; i++) {
+        if (!set[i].valid) {
+            victim = i;
+            break;
+        }
+    }
+    if (victim < 0) {
+        victim = 0;
+        for (i = 1; i < E; i++)
+            if (set[i].last_used < set[victim].last_used)
+                victim = i;
+        evictions++;
+        if (verbose)
+            printf(" miss eviction");
+    } else if (verbose) {
+        printf(" miss");
+    }
+
+    set[victim].valid = 1;
+    set[victim].tag = tag;
+    set[victim].last_used = tick;
 }
 
 /* replay - run every data access in the trace through the cache */
